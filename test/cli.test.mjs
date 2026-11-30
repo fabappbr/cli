@@ -739,7 +739,7 @@ test("a file that is not text is not uploaded, and deploy says where it goes ins
   writeFileSync(join(ws, "src", "pages", "Home.tsx"), "// acentuação é texto: ção");
 
   const lines = [];
-  await deploy({ host: s.host, token: "t", projectId: "p1", root, log: (l) => lines.push(l), publish: false });
+  await deploy({ host: s.host, token: "t", projectId: "p1", root, log: (l) => lines.push(l), publish: false, images: false });
   const sent = s.calls.find((c) => c.method === "PUT").body.files.map((f) => f.path);
   assert.ok(!sent.includes("public/hero.png"), "a PNG went up as mangled text");
   assert.ok(!sent.includes("public/notes.txt"), "the extension does not decide");

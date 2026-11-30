@@ -1,16 +1,20 @@
 /** `fabapp pull` and `fabapp push` — the round trip the previous phases made possible. */
-import { existsSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, lstatSync, readFileSync, readdirSync, realpathSync, statSync, writeFileSync } from "node:fs";
 import { dirname, join, relative, sep } from "node:path";
 
 import { request } from "../api.mjs";
-import { safeJoin } from "../workspace.mjs";
+import { linkStaysHome, safeJoin } from "../workspace.mjs";
 
 /** Every file the CLI owns, as repo-relative paths with forward slashes on every platform. */
-function walk(root, dir = root, out = []) {
+function walk(root, dir = root, out = [], above = []) {
+  const here = realpathSync.native(dir);
+  if (above.includes(here)) return out;                    // a link back to a folder above it
   for (const entry of readdirSync(dir)) {
     if (entry === ".fabapp" || entry === "node_modules" || entry === ".git") continue;
     const full = join(dir, entry);
-    if (statSync(full).isDirectory()) walk(root, full, out);
+    // A link out of the project is not a project file: `push` would send whatever it points at.
+    if (lstatSync(full).isSymbolicLink() && !linkStaysHome(full, root)) continue;
+    if (statSync(full).isDirectory()) walk(root, full, out, [...above, here]);
     else if (entry.endsWith(".json")) out.push(relative(root, full).split(sep).join("/"));
   }
   return out;
@@ -21,6 +25,14 @@ export async function pull({ host, token, projectId, root, log }) {
   const written = [];
   for (const file of files) {
     const target = safeJoin(root, file.path);
+    // The definition and nothing else: a server does not get to write a git hook or a package.json here.
+    if (!/^(fab\.[\w-]+\.json|apps\/[\w-]+\/[\w-]+(\.[\w-]+)*\.json)$/.test(file.path)) {
+      throw new Error(`the server sent a file that is not part of the project's definition: ${file.path}`);
+    }
+    // Nor does `pull` write through one: the file it lands on may be anywhere on this machine.
+    let there = target;
+    while (there !== dirname(there) && !lstatSync(there, { throwIfNoEntry: false })) there = dirname(there);
+    if (!linkStaysHome(there, root)) throw new Error(`${file.path} goes through a link that leaves the project: replace the link and run it again`);
     mkdirSync(dirname(target), { recursive: true });
     const before = existsSync(target) ? readFileSync(target, "utf8") : null;
     if (before !== file.content) written.push(file.path);

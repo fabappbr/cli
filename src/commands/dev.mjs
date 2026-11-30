@@ -15,7 +15,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 
 import { request } from "../api.mjs";
-import { fingerprint, platformFingerprint, readDeps, readStamp, safeJoin, writeStamp } from "../workspace.mjs";
+import { fingerprint, platformFingerprint, readDeps, readStamp, refuseLinksOut, safeJoin, writeStamp } from "../workspace.mjs";
 
 /** Unzips with whatever the OS ships. `unzip` first, `tar` second (bsdtar on macOS and Windows 10+ read zip). */
 function unzip(zip, into) {
@@ -86,6 +86,7 @@ export async function dev({ host, token, projectId, root, app: wanted, reset = f
     execFileSync("cp", ["-R", onlyChild(staging) + "/", workspace + "/"]);
     rmSync(zip, { force: true });
     rmSync(staging, { recursive: true, force: true });
+    refuseLinksOut(workspace);
     // BEFORE the fingerprint, so the functions count as "what came from the platform" and only an edit sends one.
     try {
       await restoreFunctions({ host, token, projectId, appId: app.id, workspace, log });

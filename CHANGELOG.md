@@ -1,5 +1,23 @@
 # Changelog
 
+## 0.3.0
+
+**Images travel with the app.** `fabapp deploy` sends the images in the workspace's `public/` (png, jpg, gif, webp,
+avif, up to 10 MB each) to the platform's storage before it saves the code, and `fabapp upload` does only that part.
+The public address of each one goes into `src/cdn-assets.json`, keyed by the path you wrote: `assets["/img/hero.webp"]`.
+Only new or changed images are sent, and the same bytes are never stored twice. If the server refuses an
+image, nothing is saved or published; an image over 10 MB, or whose content is not what its name says, is named and left
+home. `--no-images` skips it.
+
+What it will not do: follow a symbolic link, send a file whose content is not the image its name says, or delete
+anything. The address is public: anybody who has it can open the image, published or not. Fonts, video and SVG are as
+before (an SVG is text and goes up with the code).
+
+**A link that leaves the project is refused.** `deploy` and `upload` stop, before sending anything, when a symbolic
+link in the workspace points outside the project, to a hidden file or folder (`.env`, `.git`) or to nothing; before, its
+content went up as code. `push` does not send through such a link and `pull` does not write through one. A link to a
+place inside the project works as before, except that hidden files under it stay home.
+
 ## 0.2.1
 
 **The workspace brings the app's backend functions.** `fabapp dev` now writes `functions/*.ts` into a new

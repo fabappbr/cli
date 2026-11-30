@@ -33,7 +33,8 @@ export function write(root, config) {
   // what must never be committed — the alternative is trusting that every user thinks of it themselves.
   const ignore = join(root, DIR, ".gitignore");
   // `workspace/` is a checkout of the app plus 335 MB of node_modules — it is a build directory, not source.
-  if (!existsSync(ignore)) writeFileSync(ignore, "workspace/\n*.log\n");
+  // `assets.json` is what THIS machine uploaded: shared through git, it would speak for somebody else's.
+  if (!existsSync(ignore)) writeFileSync(ignore, "workspace/\n*.log\nassets.json\n");
 }
 
 export const CONFIG_DIR = DIR;

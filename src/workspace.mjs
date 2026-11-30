@@ -7,8 +7,8 @@
  * from then on "what changed" is a question with an exact answer.
  */
 import { createHash } from "node:crypto";
-import { existsSync, readFileSync, readdirSync, statSync, writeFileSync } from "node:fs";
-import { join, relative, resolve, sep } from "node:path";
+import { existsSync, lstatSync, readFileSync, readdirSync, realpathSync, statSync, writeFileSync } from "node:fs";
+import { basename, dirname, join, relative, resolve, sep } from "node:path";
 
 const STAMP = "workspace.json";
 const SKIP = new Set(["node_modules", "dist", ".git", ".vite", ".fabapp"]);
@@ -36,20 +36,75 @@ export function hash(content) {
   return createHash("sha1").update(content).digest("hex").slice(0, 16);
 }
 
-/** Every code file in the workspace, as a relative path with forward slashes on any system. */
-export function walkWorkspace(ws) {
-  const out = [];
-  const visit = (dir) => {
-    for (const entry of readdirSync(dir)) {
-      if (SKIP.has(entry)) continue;
-      const full = join(dir, entry);
-      if (statSync(full).isDirectory()) visit(full);
-      else out.push(relative(ws, full).split(sep).join("/"));
+/** `.native` gives the name ON DISK: on Windows `ENV~1` and `C:` / `c:` are other names for the same thing, and a
+ *  check made on those would let a hidden file through or refuse the project's own folder. */
+const real = (path) => { try { return realpathSync.native(path); } catch { return null; } };
+const same = (path) => (process.platform === "win32" ? path.toLowerCase() : path);
+const within = (path, base) => same(path) === same(base) || same(path).startsWith(same(base.endsWith(sep) ? base : base + sep));
+
+/**
+ * May this link be followed? Only to a place inside the project. A clone can carry a link to anything on the machine
+ * that runs `deploy`, and what it points at would go up, and live, as if it were code. A shared folder of the project
+ * is fine; what is hidden in it (`.env`, `.git`) is not, because that is where a project keeps its secrets.
+ */
+export function linkStaysHome(full, root, ws = null) {
+  const target = real(full);
+  const home = real(root);
+  if (!target || !home) return false;
+  const base = ws && real(ws);
+  const from = base && within(base, home) && within(target, base) ? base : home;
+  if (!within(target, from)) return false;
+  return !relative(from, target).split(sep).some((part) => part.startsWith("."));
+}
+
+const isLink = (path) => { try { return lstatSync(path).isSymbolicLink(); } catch { return false; } };
+/** The project folder a workspace belongs to. */
+const projectOf = (ws) => {
+  const at = resolve(ws);
+  return basename(at) === "workspace" && basename(dirname(at)) === ".fabapp" ? dirname(dirname(at)) : at;
+};
+
+function walk(ws) {
+  const files = [];
+  const outside = [];
+  const root = projectOf(ws);
+  const name = (full) => relative(ws, full).split(sep).join("/");
+  const visit = (full, above, linked) => {
+    if (isLink(full)) {
+      const target = real(full);
+      // Nor a folder that holds the workspace: following it would send the whole project.
+      if (!linkStaysHome(full, root, ws) || within(base, target)) { outside.push(name(full)); return; }
+      linked = true;
+    }
+    const st = statSync(full);
+    if (!st.isDirectory()) { if (st.isFile()) files.push(name(full)); return; }
+    const here = realpathSync.native(full);
+    if (above.includes(here)) return;                      // a link back to a folder above it
+    for (const entry of readdirSync(full)) {
+      if (SKIP.has(entry) || (linked && entry.startsWith("."))) continue;
+      visit(join(full, entry), [...above, here], linked);
     }
   };
-  for (const r of ROOTS) if (existsSync(join(ws, r))) visit(join(ws, r));
-  for (const f of ROOT_FILES) if (existsSync(join(ws, f)) && statSync(join(ws, f)).isFile()) out.push(f);
-  return out.sort();
+  const base = real(ws);
+  if (!base) return { files, outside };
+  if (!within(base, real(root))) return { files, outside: ["."] };
+  for (const r of ROOTS) if (existsSync(join(ws, r)) || isLink(join(ws, r))) visit(join(ws, r), [], false);
+  for (const f of ROOT_FILES) {
+    const full = join(ws, f);
+    if (isLink(full) || (existsSync(full) && statSync(full).isFile())) visit(full, [], false);
+  }
+  return { files: files.sort(), outside: outside.sort() };
+}
+
+/** Every code file in the workspace, as a relative path with forward slashes on any system. */
+export function walkWorkspace(ws) { return walk(ws).files; }
+
+/** Stops before anything is read or sent when the workspace links out of the project. */
+export function refuseLinksOut(ws) {
+  const { outside } = walk(ws);
+  if (!outside.length) return;
+  throw new Error("these are links to a place outside the project, to a hidden file, or to nothing, and I do not follow " +
+                  `them: ${outside.join(", ")}. Replace them with the files themselves. Nothing was sent.`);
 }
 
 /** The fingerprint of the whole workspace, taken when it is born. */
