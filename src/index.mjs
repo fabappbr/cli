@@ -18,6 +18,7 @@ import { dev } from "./commands/dev.mjs";
 import { link } from "./commands/link.mjs";
 import { login } from "./commands/login.mjs";
 import { serve as serveMcp } from "./mcp/server.mjs";
+import { upload } from "./commands/upload.mjs";
 import { pull, push } from "./commands/sync.mjs";
 import { projects, resolveAccount } from "./commands/projects.mjs";
 
@@ -39,6 +40,8 @@ const USAGE = `
     fabapp pull                            bring the project's definition to disk
     fabapp push                            send back what is on disk
     fabapp deploy [--no-publish]           upload what you edited in the workspace, then publish
+                 [--no-images]             leave the images in public/ alone
+    fabapp upload                          send only the images in public/ (nothing is published)
     fabapp agents [list|show|create|…]     the account's AI agents: create, give them apps, schedule, talk to them
                                            (\`fabapp agents help\` for every subcommand)
     fabapp mcp                             MCP server over stdio — for Claude Code and friends
@@ -153,7 +156,11 @@ export async function main(argv = process.argv.slice(2)) {
                          port: flag(argv, "port", ""), log });
 
     case "deploy":
-      return await deploy({ ...context(), publish: !argv.includes("--no-publish"), log });
+      return await deploy({ ...context(), publish: !argv.includes("--no-publish"),
+                            images: !argv.includes("--no-images"), log });
+
+    case "upload":
+      return await upload({ ...context(), log });
 
     case "pull": await pull({ ...context(), log }); return 0;
     case "push": await push({ ...context(), log }); return 0;

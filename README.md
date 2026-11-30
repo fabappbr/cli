@@ -22,7 +22,8 @@ npx @fabappai/cli push
 | `link <id>` | links the current directory to a project. Verifies access **before** writing anything |
 | `pull` | brings down `fab.schema.json`, `fab.automations.json`, `fab.settings.json`, `fab.connectors.json` and `apps/<slug>/fab.config.json` |
 | `push` | sends back what is on disk |
-| `deploy` | uploads what you edited in the workspace and publishes. `--no-publish` only saves |
+| `deploy` | uploads what you edited in the workspace, images in `public/` included, and publishes. `--no-publish` only saves; `--no-images` leaves the images alone |
+| `upload` | sends only the images in `public/` to the platform's storage. The addresses go to `src/cdn-assets.json` |
 | `dev` | runs the app on your machine, on the same template the platform uses. `--app <slug>` picks the surface, `--reset` rebuilds the workspace, `--port` changes the port |
 
 `FABAPP_API_URL` changes the API base (default `https://api.fabapp.ai`).
