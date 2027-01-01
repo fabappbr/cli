@@ -10,7 +10,7 @@
  * model tries, fails, and tries again with different arguments, because the refusal looks like a problem with the
  * request rather than with the permission.
  */
-import { request } from "../api.mjs";
+import { blockingFindings, request } from "../api.mjs";
 import { AGENT_TOOLS } from "./agent-tools.mjs";
 
 /** `scope` is "read" or "write": the least the tool requires. */
@@ -166,16 +166,39 @@ export const TOOLS = [
       + "means an account is limited to 2 concurrent builds and the call SHOULD be retried, it is not an error; "
       + "'build_failed' (422) means the app's code does not compile and the message carries the file, line and "
       + "column — DO NOT retry it, fix the code first, because every attempt pays for a full build and the answer "
-      + "will not change.",
+      + "will not change. A secret in the app's public code answers `blocked` ('security_findings') with the findings, "
+      + "and nothing is published.",
     inputSchema: {
       type: "object",
-      properties: { project_id: { type: "string" }, app_id: { type: "string" } },
+      properties: {
+        project_id: { type: "string" }, app_id: { type: "string" },
+        acknowledged_findings: {
+          type: "array", items: { type: "string" },
+          description: "the ids of the critical security findings a previous `blocked` answer listed, sent only after "
+            + "the person read them and said to publish anyway; omit it otherwise",
+        },
+      },
       required: ["project_id", "app_id"], additionalProperties: false,
     },
-    run: async ({ host, token }, { project_id, app_id }) => {
-      const out = await request(host,
-        `/projects/${encodeURIComponent(project_id)}/apps/${encodeURIComponent(app_id)}/publish`,
-        { method: "POST", token });
+    run: async ({ host, token }, { project_id, app_id, acknowledged_findings }) => {
+      let out;
+      try {
+        out = await request(host,
+          `/projects/${encodeURIComponent(project_id)}/apps/${encodeURIComponent(app_id)}/publish`,
+          { method: "POST", token, body: acknowledged_findings?.length ? { acknowledged_findings } : undefined });
+      } catch (e) {
+        const findings = blockingFindings(e);
+        if (!findings) throw e;
+        // The same answer as the platform's remote MCP server.
+        return {
+          status: "blocked", code: "security_findings", retryable: false, app_id,
+          findings: findings.map(({ id, kind, message }) => ({ id, kind, message })),
+          note: "Nothing was published. Each finding is a secret in the app's public code, readable by anyone once "
+            + "live: remove it (keys belong in a connector, see fabapp_docs) and deploy again. Only if the person you "
+            + "work for reads these findings and says to publish anyway, call fabapp_deploy again with their ids in "
+            + "`acknowledged_findings`; that is recorded in their name.",
+        };
+      }
       return { status: out.status, url: out.bundle_url, published_at: out.published_at };
     },
   },

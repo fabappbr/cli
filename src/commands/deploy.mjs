@@ -8,13 +8,14 @@
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
-import { request } from "../api.mjs";
+import { blockingFindings, request } from "../api.mjs";
 import { MAP_PATH, markSent, mergeMap, syncImages } from "../assets.mjs";
 import { reportSkipped } from "./upload.mjs";
 import { CSS_LOADER_RULE, ROOT_FILES, changes, depChanges, fingerprint, hash, isBinary, platformFingerprint,
          readDeps, readStamp, readText, refuseLinksOut, strayConfigs, writeStamp } from "../workspace.mjs";
 
-export async function deploy({ host, token, projectId, root, log, publish = true, images = true, wait }) {
+export async function deploy({ host, token, projectId, root, log, publish = true, images = true, wait,
+                               acceptFindings = [] }) {
   const workspace = join(root, ".fabapp", "workspace");
   const stamp = readStamp(root);
   if (!existsSync(join(workspace, "package.json")) || !stamp?.app_id) {
@@ -138,6 +139,10 @@ export async function deploy({ host, token, projectId, root, log, publish = true
     method: "PUT", token, body: { files: payload, code_rev: current.code_rev },
   });
   if (changed.includes(MAP_PATH) || added.includes(MAP_PATH)) markSent(root);
+  // What was saved is the new baseline even if the publish below is refused: a NEW function would otherwise read as one
+  // this workspace never tracked, and the corrected version would be kept home on the next deploy.
+  const savedHashes = [...changed, ...added].map((p) => [p, hash(readFileSync(join(workspace, p)))]);
+  writeStamp(root, { ...stamp, files: { ...pristine, ...Object.fromEntries(savedHashes) } });
   log(`  ✓ ${changed.length} edited, ${added.length} new · code_rev ${saved.code_rev}`);
   for (const p of [...changed, ...added]) log(`    ~ ${p}`);
   for (const [name, version] of Object.entries(sentDeps)) log(`    + ${name}@${version}`);
@@ -156,7 +161,16 @@ export async function deploy({ host, token, projectId, root, log, publish = true
 
   if (!publish) return 0;
   log("\n  Publishing…");
-  const out = await request(host, `${base}/publish`, { method: "POST", token });
+  let out;
+  try {
+    out = await request(host, `${base}/publish`, {
+      method: "POST", token, body: acceptFindings.length ? { acknowledged_findings: acceptFindings } : undefined,
+    });
+  } catch (e) {
+    const findings = blockingFindings(e);
+    if (findings) e.message = blockedMessage(findings);
+    throw e;
+  }
   // The fingerprint is rewritten: what just went up becomes the new baseline for "what changed".
   writeStamp(root, { ...stamp, files: fingerprint(workspace), deps: readDeps(workspace) });
   log(`  ✓ Live: ${out.bundle_url || "(no URL)"}`);
@@ -165,6 +179,20 @@ export async function deploy({ host, token, projectId, root, log, publish = true
     log("    What you saw in `dev` may differ from what is live. `fabapp dev --reset` aligns the two.");
   }
   return 0;
+}
+
+/** A refused publish, in the terminal. The server's own text is not used: it sends the reader to the Studio. The
+ * command is shown without the ids filled in, so accepting a key is a choice and not a paste. */
+function blockedMessage(findings) {
+  return [
+    "Not published: the app's code contains a key that anyone could read once it is live.",
+    "",
+    ...findings.map((f) => `    ! [${f.id}] ${f.message}`),
+    "",
+    "  The code was saved; what is live did not change. Remove the key and run `fabapp deploy` again.",
+    "  To publish anyway, name every id you accept: `fabapp deploy --accept-findings <id,id>`.",
+    "  An id stops being valid when its file changes.",
+  ].join("\n");
 }
 
 /**

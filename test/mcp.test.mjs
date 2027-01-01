@@ -100,6 +100,31 @@ test("a tool failure becomes a RESULT with isError, not a protocol error", async
   assert.match(r.result.content[0].text, /owner_via/);
 });
 
+test("fabapp_deploy answers `blocked` with the findings, and sends the ids it is given", async (t) => {
+  const bodies = [];
+  const srv = httpServer(async (req, res) => {
+    let raw = "";
+    for await (const c of req) raw += c;
+    bodies.push(raw && JSON.parse(raw));
+    res.writeHead(raw ? 200 : 422, { "content-type": "application/json" });
+    res.end(JSON.stringify(raw ? { status: "published" } : { detail: { code: "security_findings", message: "m", findings: [
+      { id: "abc", severity: "p0", kind: "secret", message: "src/a.ts: key" },
+      { severity: "warn", kind: "rls", message: "w" }] } }));
+  });
+  await new Promise((r) => srv.listen(0, r));
+  t.after(() => srv.close());
+
+  const s = mcp({ host: `http://localhost:${srv.address().port}` });
+  const call = async (args) => (await s.send({ jsonrpc: "2.0", id: 6, method: "tools/call",
+    params: { name: "fabapp_deploy", arguments: { project_id: "p", app_id: "a", ...args } } })).result;
+  const blocked = JSON.parse((await call({})).content[0].text);
+  assert.equal(blocked.status, "blocked");
+  assert.deepEqual(blocked.findings, [{ id: "abc", kind: "secret", message: "src/a.ts: key" }]);
+  const out = JSON.parse((await call({ acknowledged_findings: ["abc"] })).content[0].text);
+  assert.equal(out.status, "published");
+  assert.deepEqual(bodies[1], { acknowledged_findings: ["abc"] });
+});
+
 test("a notification gets no reply", async () => {
   const s = mcp();
   await s.send({ jsonrpc: "2.0", method: "notifications/initialized" });

@@ -21,6 +21,14 @@ function readable(body, fallback) {
   return detail ? JSON.stringify(detail) : fallback;
 }
 
+/** The critical findings of a publish refused by the security scan, or null for any other error. The answer also lists
+ * warnings: those never stop a publish and have no id to accept. */
+export function blockingFindings(e) {
+  const detail = e?.body?.detail;
+  if (e?.status !== 422 || detail?.code !== "security_findings") return null;
+  return (detail.findings || []).filter((f) => f.severity === "p0");
+}
+
 export async function request(host, path, { method = "GET", body, token } = {}) {
   let res;
   try {
