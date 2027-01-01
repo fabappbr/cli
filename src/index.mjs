@@ -41,6 +41,7 @@ const USAGE = `
     fabapp push                            send back what is on disk
     fabapp deploy [--no-publish]           upload what you edited in the workspace, then publish
                  [--no-images]             leave the images in public/ alone
+                 [--accept-findings <id,id>]  publish over the security findings you name (a refused deploy lists them)
     fabapp upload                          send only the images in public/ (nothing is published)
     fabapp agents [list|show|create|…]     the account's AI agents: create, give them apps, schedule, talk to them
                                            (\`fabapp agents help\` for every subcommand)
@@ -157,7 +158,9 @@ export async function main(argv = process.argv.slice(2)) {
 
     case "deploy":
       return await deploy({ ...context(), publish: !argv.includes("--no-publish"),
-                            images: !argv.includes("--no-images"), log });
+                            images: !argv.includes("--no-images"),
+                            acceptFindings: flag(argv, "accept-findings", "").split(",").map((id) => id.trim()).filter(Boolean),
+                            log });
 
     case "upload":
       return await upload({ ...context(), log });

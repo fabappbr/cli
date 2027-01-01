@@ -22,7 +22,7 @@ npx @fabappai/cli push
 | `link <id>` | links the current directory to a project. Verifies access **before** writing anything |
 | `pull` | brings down `fab.schema.json`, `fab.automations.json`, `fab.settings.json`, `fab.connectors.json` and `apps/<slug>/fab.config.json` |
 | `push` | sends back what is on disk |
-| `deploy` | uploads what you edited in the workspace, images in `public/` included, and publishes. `--no-publish` only saves; `--no-images` leaves the images alone |
+| `deploy` | uploads what you edited in the workspace, images in `public/` included, and publishes. `--no-publish` only saves; `--no-images` leaves the images alone; `--accept-findings <id,id>` publishes over the [security findings](#when-a-deploy-is-blocked) you name |
 | `upload` | sends only the images in `public/` to the platform's storage. The addresses go to `src/cdn-assets.json` |
 | `dev` | runs the app on your machine, on the same template the platform uses. `--app <slug>` picks the surface, `--reset` rebuilds the workspace, `--port` changes the port |
 
@@ -153,6 +153,23 @@ safe-area and motion; svgr, Node polyfills, MDX, wasm and GLSL for Vite). The pl
 options, and the same file does it in `fabapp dev`, so what you see locally is what gets built. The list, with how
 to use each one, is in `fabapp_docs`.
 
+## When a deploy is blocked
+
+Everything in the app's code can be read by anyone once it is live. When the code contains a secret key, the platform
+refuses the publish: `deploy` lists each finding with its id, says which file it is in, and exits with an error. The
+code was saved, and what is live did not change.
+
+Remove the key and deploy again. Keys belong in a connector, on the platform. If the key is meant to be public, name
+the findings you accept, all of them in one list:
+
+```bash
+fabapp deploy --accept-findings 3f9a1c0b7d2e4851,a07c5e19b3d84f62
+```
+
+There is no option to accept everything. An id is bound to the content of its file, so a key added or changed later
+blocks the deploy again. The platform records who accepted what. Over MCP, `fabapp_deploy` answers
+`status: "blocked"` with the same findings and takes the ids in `acknowledged_findings`.
+
 ## Template drift
 
 The template — the shell, the SDK, the components, the dependency floor — is copied by the platform on every build,
@@ -162,6 +179,6 @@ it works here, comes out different in production, and nothing warns you.
 So the workspace records the signature of the template it came from, and every `fabapp dev` compares it against the
 one the platform used on the app's last build. On a mismatch it says so — with both values, for you to decide.
 
-## Requires the Builder plan or above
+## Requires the Dev plan, or Builder and higher
 
-A Free account does not authorise the CLI.
+Free and Starter accounts do not include the CLI.

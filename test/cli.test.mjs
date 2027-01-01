@@ -6,11 +6,13 @@
  * tool that destroys work it was never asked to manage is worse than no sync tool.
  */
 import assert from "node:assert/strict";
+import { execFile } from "node:child_process";
 import { createServer } from "node:http";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
+import { fileURLToPath } from "node:url";
 
 import { ApiError, request } from "../src/api.mjs";
 import { findRoot, read, write } from "../src/config.mjs";
@@ -479,6 +481,64 @@ test("deploy publishes after saving, in that order", async (t) => {
   assert.deepEqual(order, ["GET /code", "PUT /code", "POST /publish"],
                    "publishing before saving would ship the SERVER's code and look like it worked");
   assert.match(lines.join("\n"), /loja\.fabapp\.app/);
+});
+
+/** A platform whose security scan refuses the publish until the finding's id is named. */
+async function guarded(t) {
+  let files = [];
+  const findings = [
+    { id: "3f9a1c0b7d2e4851", severity: "p0", kind: "secret", message: "functions/pay.ts: chave secreta Stripe" },
+    { severity: "warn", kind: "rls", message: "a warning that stops nothing" },
+  ];
+  return server(t, ({ method, url, body }) => {
+    if (url.endsWith("/publish")) {
+      return body?.acknowledged_findings?.includes(findings[0].id)
+        ? { body: { bundle_url: "https://loja.fabapp.app" } }
+        : { status: 422, body: { detail: { code: "security_findings", message: "server text", findings } } };
+    }
+    if (method === "PUT") { files = body.files; return { body: { ok: true, code_rev: 8 } }; }
+    return { body: { files, code_rev: 7 } };
+  });
+}
+
+test("a security finding stops the command: it is listed with its id and the exit is an error", async (t) => {
+  const s = await guarded(t);
+  const root = dir();
+  const ws = stampedWorkspace(root, s.host);
+  mkdirSync(join(ws, "functions"));
+  writeFileSync(join(ws, "functions", "pay.ts"), "// key");
+  // A throwaway HOME: the credential comes from the file fallback, never from this machine.
+  const home = dir();
+  mkdirSync(join(home, ".config", "fabapp"), { recursive: true });
+  writeFileSync(join(home, ".config", "fabapp", "credentials.json"), JSON.stringify({ [s.host]: { token: "t" } }));
+  const run = (...flags) => new Promise((done) => execFile(process.execPath,
+    [fileURLToPath(new URL("../src/index.mjs", import.meta.url)), "deploy", ...flags],
+    { cwd: root, env: { ...process.env, HOME: home, USERPROFILE: home } }, (e, stdout, stderr) => done({ code: e?.code ?? 0, stdout, stderr })));
+
+  const blocked = await run();
+  assert.equal(blocked.code, 1);
+  assert.match(blocked.stderr, /\[3f9a1c0b7d2e4851\] functions\/pay\.ts: chave secreta Stripe/);
+  assert.match(blocked.stderr, /--accept-findings/);
+  assert.doesNotMatch(blocked.stderr, /stops nothing/, "a warning cannot be accepted and did not stop anything");
+  assert.equal(s.calls.at(-1).body, undefined);
+
+  const accepted = await run("--accept-findings", "3f9a1c0b7d2e4851,other");
+  assert.equal(accepted.code, 0, accepted.stderr);
+  assert.deepEqual(s.calls.at(-1).body, { acknowledged_findings: ["3f9a1c0b7d2e4851", "other"] });
+});
+
+test("a new function corrected after a refused publish goes up on the next deploy", async (t) => {
+  const s = await guarded(t);
+  const root = dir();
+  const ws = stampedWorkspace(root, s.host);
+  mkdirSync(join(ws, "functions"));
+  const go = () => assert.rejects(deploy({ host: s.host, token: "t", projectId: "p1", root, log: quiet }), /Not published/);
+  writeFileSync(join(ws, "functions", "pay.ts"), "// key");
+  await go();
+  writeFileSync(join(ws, "functions", "pay.ts"), "// fixed");
+  await go();
+  const put = s.calls.filter((c) => c.method === "PUT").at(-1);
+  assert.equal(put.body.files.find((f) => f.path === "functions/pay.ts").content, "// fixed");
 });
 
 test("deploy warns when what went live was built on a different template", async (t) => {

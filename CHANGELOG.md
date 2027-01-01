@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.4.0
+
+**A deploy stops on a secret key in the app's code.** When the platform finds one, `fabapp deploy` lists each finding
+with its file and id, publishes nothing and exits with an error. Remove the key, or name the ids you accept:
+`fabapp deploy --accept-findings <id,id>`. There is no option to accept everything, and an id stops being valid when
+its file changes. In the MCP server, `fabapp_deploy` answers `status: "blocked"` with the findings and takes the ids
+in `acknowledged_findings`. An older server does not run this check and the command behaves as before.
+
+**A deploy that saved and did not publish remembers what it saved.** A new backend function corrected after a refused
+publish goes up on the next `fabapp deploy`; before, it was taken for one the workspace never recorded and stayed home.
+
+**The Dev plan includes the CLI.** It works on the Dev plan, or Builder and higher. Free and Starter do not include it.
+
 ## 0.3.0
 
 **Images travel with the app.** `fabapp deploy` sends the images in the workspace's `public/` (png, jpg, gif, webp,
@@ -211,4 +224,4 @@ place you want compiled code from a registry.
 writing, and `pull`/`deploy` REPORT a file that disappeared instead of deleting it. A sync that destroys work
 nobody asked it to manage is worse than no sync at all.
 
-Requires the Builder plan or above.
+Requires the Dev plan, or Builder and higher.
